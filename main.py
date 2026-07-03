@@ -62,7 +62,7 @@ while running:
     if pressed[pygame.K_a]:
         player.add_impulse(np.array([-3, 0]))
     if pressed[pygame.K_w]:
-        if player.in_contact[0]:
+        if player.in_contact[0] == 1:
             player.add_impulse(np.array([0, 40]))
     if pressed[pygame.K_s]:
         player.add_impulse(np.array([0, -3]))

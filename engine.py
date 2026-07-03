@@ -18,6 +18,13 @@ class Object:
         if not np.any(self.velocity):
             return
 
+        self.velocity = np.clip(self.velocity, np.array([-20, -100]), np.array([20, 100]))
+
+        # Contact direction per axis, recorded fresh each move:
+        #   in_contact[0]: +1 floor below (grounded), -1 ceiling above, 0 none
+        #   in_contact[1]: +1 wall on left, -1 wall on right, 0 none
+        self.in_contact = [0, 0]
+
         reach = self.size + np.abs(self.velocity) * 2
         boundaries = (sizes + reach) / 2
         distances = np.abs(positions - self.position)
@@ -36,8 +43,6 @@ class Object:
                 collisions = np.where((distances[:, 0] < boundaries[:, 0]) & (distances[:, 1] < boundaries[:, 1]))[0]
 
                 if collisions.size:
-                    self.in_contact[1 - axis] = 1
-
                     position_before_retreat = self.position.copy()
                     while collisions.size:
                         # Detect collision
@@ -58,6 +63,9 @@ class Object:
 
                         axis = 0 if overlap[0] < overlap[1] else 1
                         direction = 1.0 if delta[axis] >= 0 else -1.0
+
+                        # Record which side this contact is on (per axis).
+                        self.in_contact[1 - axis] = direction
 
                         if o.static:
                             self.velocity[axis] *= -o.restitution_coefficient
@@ -83,16 +91,12 @@ class Object:
 
                     break
 
-                else:
-                    self.in_contact[1 - axis] = 0
-
         positions[index] = self.position
 
         return
 
     def add_impulse(self, impulse):
         self.velocity = self.velocity + impulse / self.mass
-        self.velocity = np.clip(self.velocity, np.array([-20, -100]), np.array([20, 100]))
 
 
 class Core:
@@ -104,39 +108,6 @@ class Core:
 
         self.gravity = np.array(gravity, dtype=float)
         self.minimum_size = minimum_size
-
-    def handle_collision(self, a, b):
-        delta = a.position - b.position
-        boundary = (a.size + b.size) / 2
-        overlap = boundary - np.abs(delta)
-
-        # Not actually overlapping.
-        if overlap[0] <= 0 or overlap[1] <= 0:
-            return
-
-        axis = 0 if overlap[0] < overlap[1] else 1
-        direction = 1.0 if delta[axis] >= 0 else -1.0
-
-        # Push `a` out of the overlap along the minimum-penetration axis.
-        a.position[axis] += direction * overlap[axis]
-
-        if b.static:
-            a.velocity[axis] *= b.restitution_coefficient
-
-        else:
-            # m1u1 + m2u2 = m1v1 + m2v2
-            # ... = m1v1 + m2(v1 + r)
-            # ... = v1(m1 + m2) + m2r
-            # v1 = (m1u1 + m2u2 - m2r) / (m1 + m2)
-            # v2 = (m1u1 + m2u2 + m1r) / (m1 + m2)
-
-            momentum = a.velocity[axis] * a.mass + b.velocity[axis] * b.mass
-            total_mass = a.mass + b.mass
-            speed_of_approach = b.velocity[axis] - a.velocity[axis]
-            speed_of_restitution = -speed_of_approach * (a.restitution_coefficient + b.restitution_coefficient) / 2
-
-            a.velocity[axis] = (momentum - speed_of_restitution * b.mass) / total_mass
-            b.velocity[axis] = (momentum + speed_of_restitution * a.mass) / total_mass
 
     # Outer
     def update(self):
@@ -150,7 +121,7 @@ class Core:
 
         # Gravity (dynamic bodies only).
         for o in self.objects:
-            if not o.static:
+            if not o.static and o.in_contact[0] != 1:
                 o.velocity += self.gravity
 
         for index, o in enumerate(self.objects):
