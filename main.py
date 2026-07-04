@@ -14,7 +14,7 @@ FPS = 30
 
 W, H = desktop_size
 
-engine = Core(1, (0, -5))
+engine = Core(1, (0, -5), total_friction=0.9)
 
 
 
@@ -23,7 +23,7 @@ engine = Core(1, (0, -5))
 wall = 40
 plat = 30   # platform thickness
 def platform(cx, cy, w, h=plat):
-    engine.add_object(position=(cx, cy), size=(w, h), friction_coefficient=0.9, restitution_coefficient=0.1, static=True)
+    engine.add_object(position=(cx, cy), size=(w, h), friction_coefficient=1, restitution_coefficient=0.1, static=True)
 # Ground and side walls (the outer box).
 platform(W / 2, wall / 2, W, wall)           # floor
 platform(wall / 2, H / 2, wall, H)           # left wall
@@ -55,6 +55,8 @@ while running:
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 running = False
+            elif event.key == pygame.K_g:
+                engine.gravity = engine.gravity @ np.array([[0.7071, -0.7071], [0.7071, 0.7071]])
 
     pressed = pygame.key.get_pressed()
     if pressed[pygame.K_d]:
@@ -62,8 +64,9 @@ while running:
     if pressed[pygame.K_a]:
         player.add_impulse(np.array([-3, 0]))
     if pressed[pygame.K_w]:
-        if player.in_contact[0] == 1:
-            player.add_impulse(np.array([0, 40]))
+        contact_requirements = (1 if engine.gravity[0] > 0 else -1 if engine.gravity[0] < 0 else None, 1 if engine.gravity[1] > 0 else -1 if engine.gravity[1] < 0 else None)
+        if (player.in_contact[0] == contact_requirements[0] or contact_requirements[0] is None) or (player.in_contact[1] == contact_requirements[1] or contact_requirements[1] is None):
+            player.add_impulse(engine.gravity * -8)
     if pressed[pygame.K_s]:
         player.add_impulse(np.array([0, -3]))
 

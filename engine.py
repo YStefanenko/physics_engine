@@ -21,8 +21,8 @@ class Object:
         self.velocity = np.clip(self.velocity, np.array([-20, -100]), np.array([20, 100]))
 
         # Contact direction per axis, recorded fresh each move:
-        #   in_contact[0]: +1 floor below (grounded), -1 ceiling above, 0 none
-        #   in_contact[1]: +1 wall on left, -1 wall on right, 0 none
+        #   in_contact[1]: -1 floor below (grounded), +1 ceiling above, 0 none
+        #   in_contact[0]: -1 wall on left, +1 wall on right, 0 none
         self.in_contact = [0, 0]
 
         reach = self.size + np.abs(self.velocity) * 2
@@ -65,11 +65,16 @@ class Object:
                         direction = 1.0 if delta[axis] >= 0 else -1.0
 
                         # Record which side this contact is on (per axis).
-                        self.in_contact[1 - axis] = direction
+                        self.in_contact[axis] = -int(direction)
 
                         if o.static:
                             self.velocity[axis] *= -o.restitution_coefficient
+                            if abs(self.velocity[axis]) < 1:
+                                self.velocity[axis] = 0
+
                             self.velocity[1 - axis] *= o.friction_coefficient
+                            if abs(self.velocity[1 - axis]) < 1:
+                                self.velocity[axis] = 0
 
                         else:
                             # m1u1 + m2u2 = m1v1 + m2v2
@@ -100,32 +105,33 @@ class Object:
 
 
 class Core:
-    def __init__(self, minimum_size=1, gravity=(0, 0)):
+    def __init__(self, minimum_size=1, gravity=(0, 0), total_friction=1):
         self.objects = []
 
         self.positions = np.empty((0, 2))
         self.sizes = np.empty((0, 2))
 
+        self.total_friction = total_friction
+
         self.gravity = np.array(gravity, dtype=float)
         self.minimum_size = minimum_size
 
-    # Outer
     def update(self):
         if not self.objects:
             return
 
-        # Refresh the broad-phase arrays from the live objects (they moved last
-        # frame, so the stored arrays are stale).
-        # self.positions = np.array([o.position for o in self.objects])
-        # self.sizes = np.array([o.size for o in self.objects])
-
         # Gravity (dynamic bodies only).
+        contact_requirements = (1 if self.gravity[0] > 0 else -1 if self.gravity[0] < 0 else None, 1 if self.gravity[1] > 0 else -1 if self.gravity[1] < 0 else None)
         for o in self.objects:
-            if not o.static and o.in_contact[0] != 1:
+            if not o.static and (o.in_contact[0] != contact_requirements[0] and o.in_contact[1] != contact_requirements[1]):
                 o.velocity += self.gravity
 
         for index, o in enumerate(self.objects):
             o.move(index, self.objects, self.positions, self.sizes, self.minimum_size)
+
+        if self.total_friction != 1:
+            for o in self.objects:
+                o.velocity *= self.total_friction
 
     def render(self, canvas):
         height = canvas.get_height()
@@ -144,6 +150,11 @@ class Core:
                 float(o.size[1]),
             )
             pygame.draw.rect(canvas, color, rect)
+
+    def reset_contact(self):
+        for o in self.objects:
+            if not o.static:
+                o.in_contact = [0, 0]
 
     def add_object(self, position=(0, 0), velocity=(0, 0), size=(1, 1), mass=1, restitution_coefficient=1, friction_coefficient=0, static=True):
         o = Object(position, velocity, size, mass, restitution_coefficient, friction_coefficient, static)
