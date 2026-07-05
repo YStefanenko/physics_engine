@@ -18,7 +18,11 @@ class Object:
         if not np.any(self.velocity):
             return
 
-        self.velocity = np.clip(self.velocity, np.array([-20, -100]), np.array([20, 100]))
+        # Clamp overall speed, not per world-axis, so the cap is the same in
+        # every direction (a jump feels identical whatever way gravity points).
+        speed = np.linalg.norm(self.velocity)
+        if speed > 100:
+            self.velocity = self.velocity * (100 / speed)
 
         # Contact direction per axis, recorded fresh each move:
         #   in_contact[1]: -1 floor below (grounded), +1 ceiling above, 0 none
@@ -105,7 +109,7 @@ class Object:
 
 
 class Core:
-    def __init__(self, minimum_size=1, gravity=(0, 0), total_friction=1):
+    def __init__(self, minimum_size=1, gravity=(0, 0), total_friction=1, ultimate_gravity=False):
         self.objects = []
 
         self.positions = np.empty((0, 2))
@@ -116,15 +120,23 @@ class Core:
         self.gravity = np.array(gravity, dtype=float)
         self.minimum_size = minimum_size
 
+        self.ultimate_gravity = ultimate_gravity
+
     def update(self):
         if not self.objects:
             return
 
         # Gravity (dynamic bodies only).
-        contact_requirements = (1 if self.gravity[0] > 0 else -1 if self.gravity[0] < 0 else None, 1 if self.gravity[1] > 0 else -1 if self.gravity[1] < 0 else None)
-        for o in self.objects:
-            if not o.static and (o.in_contact[0] != contact_requirements[0] and o.in_contact[1] != contact_requirements[1]):
-                o.velocity += self.gravity
+        if self.ultimate_gravity:
+            for o in self.objects:
+                if not o.static:
+                    o.velocity += self.gravity
+
+        else:
+            contact_requirements = (1 if self.gravity[0] > 0 else -1 if self.gravity[0] < 0 else None, 1 if self.gravity[1] > 0 else -1 if self.gravity[1] < 0 else None)
+            for o in self.objects:
+                if not o.static and (o.in_contact[0] != contact_requirements[0] and o.in_contact[1] != contact_requirements[1]):
+                    o.velocity += self.gravity
 
         for index, o in enumerate(self.objects):
             o.move(index, self.objects, self.positions, self.sizes, self.minimum_size)
